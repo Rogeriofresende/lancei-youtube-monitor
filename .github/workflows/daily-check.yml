@@ -1,0 +1,77 @@
+name: 📺 Monitor Canal Lancei Essa
+
+on:
+  schedule:
+    # Executa todo dia às 12h UTC (9h no Brasil)
+    - cron: '0 12 * * *'
+  
+  # Permite execução manual
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: 'Modo debug'
+        required: false
+        default: 'false'
+
+jobs:
+  check-videos:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: 📥 Checkout código
+      uses: actions/checkout@v3
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+    
+    - name: 🐍 Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+    
+    - name: 📦 Instalar dependências
+      run: |
+        pip install yt-dlp
+        pip install requests
+    
+    - name: 🔍 Extrair vídeos do canal
+      id: extract
+      run: |
+        python scripts/extract_videos.py
+    
+    - name: 📊 Comparar com versão anterior
+      id: compare
+      run: |
+        python scripts/compare_videos.py
+    
+    - name: 💾 Commit dados atualizados
+      if: steps.compare.outputs.has_changes == 'true'
+      run: |
+        git config --local user.email "action@github.com"
+        git config --local user.name "GitHub Action"
+        git add data/*.json
+        git commit -m "🤖 Atualização automática: $(date +'%d/%m/%Y %H:%M')"
+        git push
+    
+    - name: 📧 Criar Issue se houver novos vídeos
+      if: steps.compare.outputs.new_videos_count > 0
+      uses: actions/github-script@v6
+      with:
+        script: |
+          const fs = require('fs');
+          const report = fs.readFileSync('data/report.txt', 'utf8');
+          
+          github.rest.issues.create({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            title: `🆕 ${process.env.NEW_VIDEOS_COUNT} novos vídeos detectados!`,
+            body: report,
+            labels: ['novo-conteudo', 'automated']
+          });
+    
+    - name: 📤 Upload relatório
+      uses: actions/upload-artifact@v3
+      with:
+        name: relatorio-diario
+        path: |
+          data/*.json
+          data/report.txt
